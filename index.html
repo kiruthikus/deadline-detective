@@ -1,29 +1,170 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Coming soon</title>
-  <style>
-    body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center;
-           font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #f6f4ef; color: #1d1d1b; text-align: center; padding: 24px; box-sizing: border-box; }
-    h1 { font-size: 2rem; margin: 0 0 12px; }
-    p { margin: 4px 0; color: #55524a; }
-    footer { position: fixed; bottom: 12px; font-size: 0.85rem; color: #8a867c; }
-  </style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Deadline Detectives — Assignment Tracker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,600;1,6..72,500&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <h1 id="title">Coming soon</h1>
-  <p>This app is being built spec-first.</p>
-  <p>Read the plan in SPEC.md on GitHub.</p>
-  <footer id="version">Not started</footer>
-  <script>
-    // Shows the repo name from the web address, so nobody needs to edit this file.
-    var name = (location.pathname.split('/').filter(Boolean)[0] || '').replace(/[-_]+/g, ' ');
-    if (name) {
-      document.getElementById('title').textContent = 'Coming soon: ' + name;
-      document.title = 'Coming soon: ' + name;
-    }
-  </script>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge" aria-hidden="true">DD</div>
+        <div>
+          <p class="eyebrow">Deadline Detectives</p>
+          <h1>Assignment Notebook</h1>
+        </div>
+      </div>
+
+      <div class="stats-strip" aria-label="Assignment summary">
+        <div class="stat-pill stat-urgent" id="stat-urgent-pill">
+          <span class="stat-value" id="stat-urgent">0</span>
+          <span class="stat-label">Due soon / Overdue</span>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-value" id="stat-pending">0</span>
+          <span class="stat-label">Pending</span>
+        </div>
+        <div class="stat-pill stat-done">
+          <span class="stat-value" id="stat-completed">0</span>
+          <span class="stat-label">Completed</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="workspace-grid">
+      <!-- Left Column: Add / Edit Assignment -->
+      <section class="panel form-panel" aria-labelledby="form-heading">
+        <div class="panel-header">
+          <h2 id="form-heading">Add Assignment</h2>
+          <p class="panel-subtitle">Log it before you forget at submission time.</p>
+        </div>
+
+        <form id="assignment-form" novalidate>
+          <input type="hidden" id="editing-id" value="" />
+
+          <div class="field">
+            <label for="subject-input">Subject</label>
+            <input
+              id="subject-input"
+              name="subject"
+              type="text"
+              placeholder="e.g., Calculus I, Intro to CS, English 101"
+              list="subject-suggestions"
+              required
+              maxlength="60"
+            />
+            <datalist id="subject-suggestions"></datalist>
+            <div class="quick-subjects" id="quick-subjects" aria-label="Quick subject picks">
+              <button type="button" class="chip" data-subject="Calculus I">Calculus I</button>
+              <button type="button" class="chip" data-subject="Intro to CS">Intro to CS</button>
+              <button type="button" class="chip" data-subject="English 101">English 101</button>
+              <button type="button" class="chip" data-subject="Physics">Physics</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="details-input">Assignment Details</label>
+            <textarea
+              id="details-input"
+              name="details"
+              rows="3"
+              placeholder="e.g., Problem Set 4 (Questions 1–8), submit PDF on portal"
+              required
+              maxlength="300"
+            ></textarea>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="deadline-date">Submission Date</label>
+              <input id="deadline-date" name="deadlineDate" type="date" required />
+            </div>
+            <div class="field">
+              <label for="deadline-time">Time <span class="optional">(optional)</span></label>
+              <input id="deadline-time" name="deadlineTime" type="time" value="23:59" />
+            </div>
+          </div>
+
+          <p class="form-error" id="form-error" role="alert" hidden></p>
+
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary" id="submit-btn">
+              Add to Notebook
+            </button>
+            <button type="button" class="btn btn-ghost" id="cancel-edit-btn" hidden>
+              Cancel Edit
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Right Column: Pending & Completed Lists -->
+      <section class="lists-column" aria-label="Assignments">
+        <div class="toolbar">
+          <div class="filter-group" id="subject-filters" role="group" aria-label="Filter by subject">
+            <!-- Populated dynamically -->
+          </div>
+          <div class="toolbar-actions">
+            <input
+              type="search"
+              id="search-input"
+              class="search-input"
+              placeholder="Search assignments..."
+              aria-label="Search assignments"
+            />
+          </div>
+        </div>
+
+        <!-- Pending Section -->
+        <section class="panel list-panel" aria-labelledby="pending-heading">
+          <div class="list-header">
+            <div class="list-title-wrap">
+              <h2 id="pending-heading">Pending Assignments</h2>
+              <span class="count-badge" id="pending-count">0</span>
+            </div>
+            <span class="sort-indicator" title="Automatically sorted with nearest deadline first">
+              Sorted by nearest deadline
+            </span>
+          </div>
+
+          <ul class="assignment-list" id="pending-list" aria-live="polite"></ul>
+
+          <div class="empty-state" id="pending-empty" hidden>
+            <p class="empty-title">All caught up!</p>
+            <p class="empty-copy">No pending assignments right now. Add one on the left whenever a professor announces a deadline.</p>
+          </div>
+        </section>
+
+        <!-- Completed Section -->
+        <section class="panel list-panel completed-panel" aria-labelledby="completed-heading">
+          <div class="list-header">
+            <div class="list-title-wrap">
+              <h2 id="completed-heading">Completed Assignments</h2>
+              <span class="count-badge count-badge-done" id="completed-count">0</span>
+            </div>
+            <button type="button" class="btn-link" id="clear-completed-btn" hidden>
+              Clear completed
+            </button>
+          </div>
+
+          <ul class="assignment-list" id="completed-list" aria-live="polite"></ul>
+
+          <div class="empty-state" id="completed-empty" hidden>
+            <p class="empty-copy">Completed assignments will appear here so you can double-check what you've already turned in.</p>
+          </div>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
 </body>
 </html>
