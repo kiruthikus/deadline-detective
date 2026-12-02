@@ -13,7 +13,104 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="app-shell">
+  <!-- Auth View (Login & Sign Up) -->
+  <div class="auth-shell" id="auth-view">
+    <div class="auth-card panel">
+      <div class="auth-brand">
+        <div class="brand-badge" aria-hidden="true">DD</div>
+        <div>
+          <p class="eyebrow">Deadline Detectives</p>
+          <h1>Assignment Notebook</h1>
+        </div>
+      </div>
+
+      <p class="auth-intro">
+        Never miss a submission deadline again. Sign in or create a free student account to sync your assignments across devices.
+      </p>
+
+      <!-- Setup notice shown only when supabase-config.js still has placeholder keys -->
+      <div class="setup-banner" id="supabase-setup-banner" hidden>
+        <p class="setup-title">Connect your Supabase Database</p>
+        <p class="setup-copy">
+          Add your Supabase Project URL and Anon Key to <code>supabase-config.js</code>, or paste them below to connect right now:
+        </p>
+        <div class="setup-fields">
+          <input id="setup-url" type="url" placeholder="https://your-project.supabase.co" />
+          <input id="setup-key" type="text" placeholder="Supabase Anon (public) Key" />
+          <button type="button" class="btn btn-primary" id="save-setup-btn">Connect Supabase</button>
+        </div>
+      </div>
+
+      <div class="auth-tabs" role="tablist" aria-label="Authentication mode">
+        <button
+          type="button"
+          class="auth-tab active"
+          id="tab-login"
+          role="tab"
+          aria-selected="true"
+        >
+          Log In
+        </button>
+        <button
+          type="button"
+          class="auth-tab"
+          id="tab-signup"
+          role="tab"
+          aria-selected="false"
+        >
+          Sign Up
+        </button>
+      </div>
+
+      <form id="auth-form" novalidate>
+        <div class="field" id="name-field" hidden>
+          <label for="auth-name">Full Name</label>
+          <input
+            id="auth-name"
+            name="name"
+            type="text"
+            placeholder="e.g., Alex Rivera"
+            autocomplete="name"
+          />
+        </div>
+
+        <div class="field">
+          <label for="auth-email">College or Personal Email</label>
+          <input
+            id="auth-email"
+            name="email"
+            type="email"
+            placeholder="you@college.edu"
+            autocomplete="email"
+            required
+          />
+        </div>
+
+        <div class="field">
+          <label for="auth-password">Password</label>
+          <input
+            id="auth-password"
+            name="password"
+            type="password"
+            placeholder="At least 6 characters"
+            autocomplete="current-password"
+            minlength="6"
+            required
+          />
+        </div>
+
+        <p class="form-error" id="auth-error" role="alert" hidden></p>
+        <p class="form-success" id="auth-success" role="status" hidden></p>
+
+        <button type="submit" class="btn btn-primary btn-full" id="auth-submit-btn">
+          Log In to Notebook
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Main App View (Shown after login) -->
+  <div class="app-shell" id="app-view" hidden>
     <header class="topbar">
       <div class="brand">
         <div class="brand-badge" aria-hidden="true">DD</div>
@@ -23,18 +120,25 @@
         </div>
       </div>
 
-      <div class="stats-strip" aria-label="Assignment summary">
-        <div class="stat-pill stat-urgent" id="stat-urgent-pill">
-          <span class="stat-value" id="stat-urgent">0</span>
-          <span class="stat-label">Due soon / Overdue</span>
+      <div class="topbar-right">
+        <div class="stats-strip" aria-label="Assignment summary">
+          <div class="stat-pill stat-urgent" id="stat-urgent-pill">
+            <span class="stat-value" id="stat-urgent">0</span>
+            <span class="stat-label">Due soon / Overdue</span>
+          </div>
+          <div class="stat-pill">
+            <span class="stat-value" id="stat-pending">0</span>
+            <span class="stat-label">Pending</span>
+          </div>
+          <div class="stat-pill stat-done">
+            <span class="stat-value" id="stat-completed">0</span>
+            <span class="stat-label">Completed</span>
+          </div>
         </div>
-        <div class="stat-pill">
-          <span class="stat-value" id="stat-pending">0</span>
-          <span class="stat-label">Pending</span>
-        </div>
-        <div class="stat-pill stat-done">
-          <span class="stat-value" id="stat-completed">0</span>
-          <span class="stat-label">Completed</span>
+
+        <div class="user-bar">
+          <span class="user-email" id="user-display"></span>
+          <button type="button" class="btn btn-ghost btn-sm" id="logout-btn">Log Out</button>
         </div>
       </div>
     </header>
@@ -165,6 +269,8 @@
     </main>
   </div>
 
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="supabase-config.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

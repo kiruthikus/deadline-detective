@@ -1,14 +1,39 @@
 (() => {
-  const STORAGE_KEY = 'deadlineDetectives.assignments.v1';
+  const OVERRIDE_STORAGE_KEY = 'deadlineDetectives.supabaseOverride.v1';
 
-  /** @typedef {{ id: string, subject: string, details: string, deadline: string, completed: boolean, completedAt?: string }} Assignment */
+  /** @typedef {{ id: string, user_id: string, subject: string, details: string, deadline: string, completed: boolean, completed_at?: string | null }} Assignment */
+
+  let supabaseClient = null;
+  let currentUser = null;
+  let authMode = 'login'; // 'login' | 'signup'
 
   /** @type {Assignment[]} */
   let assignments = [];
   let activeSubjectFilter = 'ALL';
   let searchQuery = '';
 
-  // DOM references
+  // Auth DOM
+  const authView = document.getElementById('auth-view');
+  const appView = document.getElementById('app-view');
+  const setupBanner = document.getElementById('supabase-setup-banner');
+  const setupUrlInput = document.getElementById('setup-url');
+  const setupKeyInput = document.getElementById('setup-key');
+  const saveSetupBtn = document.getElementById('save-setup-btn');
+
+  const tabLogin = document.getElementById('tab-login');
+  const tabSignup = document.getElementById('tab-signup');
+  const authForm = document.getElementById('auth-form');
+  const nameField = document.getElementById('name-field');
+  const authNameInput = document.getElementById('auth-name');
+  const authEmailInput = document.getElementById('auth-email');
+  const authPasswordInput = document.getElementById('auth-password');
+  const authErrorEl = document.getElementById('auth-error');
+  const authSuccessEl = document.getElementById('auth-success');
+  const authSubmitBtn = document.getElementById('auth-submit-btn');
+  const userDisplayEl = document.getElementById('user-display');
+  const logoutBtn = document.getElementById('logout-btn');
+
+  // App DOM
   const form = document.getElementById('assignment-form');
   const formHeading = document.getElementById('form-heading');
   const editingIdInput = document.getElementById('editing-id');
@@ -38,68 +63,152 @@
   const statPendingEl = document.getElementById('stat-pending');
   const statCompletedEl = document.getElementById('stat-completed');
 
+  // ---------- Supabase Init ----------
+  function getSupabaseConfig() {
+    const fileCfg = window.DEADLINE_DETECTIVES_CONFIG || {};
+    let override = null;
+    try {
+      const raw = localStorage.getItem(OVERRIDE_STORAGE_KEY);
+      if (raw) override = JSON.parse(raw);
+    } catch {
+      override = null;
+    }
+
+    const url = (override && override.url) || fileCfg.SUPABASE_URL || '';
+    const key = (override && override.key) || fileCfg.SUPABASE_ANON_KEY || '';
+    const isPlaceholder =
+      !url ||
+      !key ||
+      url.includes('YOUR_PROJECT_ID') ||
+      key.includes('YOUR_SUPABASE_ANON_KEY');
+
+    return { url, key, isConfigured: !isPlaceholder };
+  }
+
+  function initSupabaseClient() {
+    const cfg = getSupabaseConfig();
+    setupBanner.hidden = cfg.isConfigured;
+
+    if (!cfg.isConfigured || !window.supabase) {
+      supabaseClient = null;
+      return false;
+    }
+
+    supabaseClient = window.supabase.createClient(cfg.url, cfg.key);
+    return true;
+  }
+
+  // ---------- Auth Helpers ----------
+  function showAuthError(msg) {
+    authErrorEl.textContent = msg;
+    authErrorEl.hidden = false;
+    authSuccessEl.hidden = true;
+  }
+
+  function showAuthSuccess(msg) {
+    authSuccessEl.textContent = msg;
+    authSuccessEl.hidden = false;
+    authErrorEl.hidden = true;
+  }
+
+  function clearAuthMessages() {
+    authErrorEl.hidden = true;
+    authErrorEl.textContent = '';
+    authSuccessEl.hidden = true;
+    authSuccessEl.textContent = '';
+  }
+
+  function setAuthMode(mode) {
+    authMode = mode;
+    const isSignup = mode === 'signup';
+    tabLogin.classList.toggle('active', !isSignup);
+    tabLogin.setAttribute('aria-selected', String(!isSignup));
+    tabSignup.classList.toggle('active', isSignup);
+    tabSignup.setAttribute('aria-selected', String(isSignup));
+    nameField.hidden = !isSignup;
+    authPasswordInput.autocomplete = isSignup ? 'new-password' : 'current-password';
+    authSubmitBtn.textContent = isSignup ? 'Create Student Account' : 'Log In to Notebook';
+    clearAuthMessages();
+  }
+
+  function showLoggedInState(user) {
+    currentUser = user;
+    const fullName = user.user_metadata && user.user_metadata.full_name;
+    userDisplayEl.textContent = fullName || user.email || 'Student';
+    authView.hidden = true;
+    appView.hidden = false;
+    setDefaultDate();
+    fetchAssignments();
+  }
+
+  function showLoggedOutState() {
+    currentUser = null;
+    assignments = [];
+    appView.hidden = true;
+    authView.hidden = false;
+    resetForm();
+  }
+
+  // ---------- Database CRUD ----------
+  async function fetchAssignments() {
+    if (!supabaseClient || !currentUser) return;
+    const { data, error } = await supabaseClient
+      .from('assignments')
+      .select('*')
+      .order('deadline', { ascending: true });
+
+    if (error) {
+      showError(`Could not load assignments: ${error.message}`);
+      return;
+    }
+
+    assignments = data || [];
+    render();
+  }
+
+  async function toggleAssignmentComplete(item) {
+    if (!supabaseClient || !currentUser) return;
+    const nextCompleted = !item.completed;
+    const nextCompletedAt = nextCompleted ? new Date().toISOString() : null;
+
+    const { error } = await supabaseClient
+      .from('assignments')
+      .update({ completed: nextCompleted, completed_at: nextCompletedAt })
+      .eq('id', item.id);
+
+    if (error) {
+      showError(`Could not update assignment: ${error.message}`);
+      return;
+    }
+
+    item.completed = nextCompleted;
+    item.completed_at = nextCompletedAt;
+    render();
+  }
+
+  async function deleteAssignment(item) {
+    if (!supabaseClient || !currentUser) return;
+    const { error } = await supabaseClient
+      .from('assignments')
+      .delete()
+      .eq('id', item.id);
+
+    if (error) {
+      showError(`Could not delete assignment: ${error.message}`);
+      return;
+    }
+
+    assignments = assignments.filter((a) => a.id !== item.id);
+    if (editingIdInput.value === item.id) {
+      resetForm();
+    }
+    render();
+  }
+
+  // ---------- UI Helpers ----------
   function toLocalDateInputValue(date) {
     const pad = (n) => String(n).padStart(2, '0');
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-  }
-
-  function createSeedAssignments() {
-    const now = new Date();
-    const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59);
-    const inTwoDays = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2, 17, 0);
-    const inFiveDays = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 5, 23, 59);
-    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 18, 0);
-
-    return [
-      {
-        id: crypto.randomUUID ? crypto.randomUUID() : `seed-1-${Date.now()}`,
-        subject: 'Calculus I',
-        details: 'Problem Set 4 (Questions 1–8) — upload PDF on course portal',
-        deadline: todayEnd.toISOString(),
-        completed: false,
-      },
-      {
-        id: crypto.randomUUID ? crypto.randomUUID() : `seed-2-${Date.now()}`,
-        subject: 'Intro to CS',
-        details: 'Lab 3: Loops & Functions starter code submission',
-        deadline: inTwoDays.toISOString(),
-        completed: false,
-      },
-      {
-        id: crypto.randomUUID ? crypto.randomUUID() : `seed-3-${Date.now()}`,
-        subject: 'English 101',
-        details: 'Peer review comments for two classmates’ essay drafts',
-        deadline: inFiveDays.toISOString(),
-        completed: false,
-      },
-      {
-        id: crypto.randomUUID ? crypto.randomUUID() : `seed-4-${Date.now()}`,
-        subject: 'Physics',
-        details: 'Pre-lab quiz on Kinematics',
-        deadline: yesterday.toISOString(),
-        completed: true,
-        completedAt: yesterday.toISOString(),
-      },
-    ];
-  }
-
-  function loadAssignments() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw === null) {
-        assignments = createSeedAssignments();
-        saveAssignments();
-        return;
-      }
-      const parsed = JSON.parse(raw);
-      assignments = Array.isArray(parsed) ? parsed : [];
-    } catch {
-      assignments = [];
-    }
-  }
-
-  function saveAssignments() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(assignments));
   }
 
   function setDefaultDate() {
@@ -165,18 +274,9 @@
       return { level: 'overdue', label, isUrgent: true };
     }
 
-    if (dayDiff === 0) {
-      return { level: 'today', label: 'Due Today', isUrgent: true };
-    }
-
-    if (dayDiff === 1) {
-      return { level: 'soon', label: 'Due Tomorrow', isUrgent: true };
-    }
-
-    if (dayDiff <= 3) {
-      return { level: 'soon', label: `In ${dayDiff} days`, isUrgent: false };
-    }
-
+    if (dayDiff === 0) return { level: 'today', label: 'Due Today', isUrgent: true };
+    if (dayDiff === 1) return { level: 'soon', label: 'Due Tomorrow', isUrgent: true };
+    if (dayDiff <= 3) return { level: 'soon', label: `In ${dayDiff} days`, isUrgent: false };
     return { level: 'upcoming', label: `In ${dayDiff} days`, isUrgent: false };
   }
 
@@ -246,12 +346,7 @@
       item.completed ? `Mark "${item.details}" as pending` : `Mark "${item.details}" as completed`
     );
     checkBtn.innerHTML = item.completed ? '&#10003;' : '';
-    checkBtn.addEventListener('click', () => {
-      item.completed = !item.completed;
-      item.completedAt = item.completed ? new Date().toISOString() : undefined;
-      saveAssignments();
-      render();
-    });
+    checkBtn.addEventListener('click', () => toggleAssignmentComplete(item));
 
     const body = document.createElement('div');
     body.className = 'card-body';
@@ -292,14 +387,7 @@
     deleteBtn.type = 'button';
     deleteBtn.className = 'icon-btn delete';
     deleteBtn.textContent = 'Delete';
-    deleteBtn.addEventListener('click', () => {
-      assignments = assignments.filter((a) => a.id !== item.id);
-      if (editingIdInput.value === item.id) {
-        resetForm();
-      }
-      saveAssignments();
-      render();
-    });
+    deleteBtn.addEventListener('click', () => deleteAssignment(item));
 
     actions.append(editBtn, deleteBtn);
     li.append(checkBtn, body, actions);
@@ -324,7 +412,6 @@
       return true;
     };
 
-    // Separate pending & completed, sorting pending by nearest deadline ascending
     const allPending = assignments.filter((a) => !a.completed);
     const allCompleted = assignments.filter((a) => a.completed);
 
@@ -336,7 +423,6 @@
       .filter(matchesFilter)
       .sort((a, b) => new Date(a.deadline).getTime() - new Date(b.deadline).getTime());
 
-    // Stats (global, unfiltered so student always sees true workload)
     const urgentCount = allPending.filter((a) => getUrgencyInfo(a.deadline).isUrgent).length;
     statUrgentEl.textContent = String(urgentCount);
     statUrgentPill.classList.toggle('has-urgent', urgentCount > 0);
@@ -356,10 +442,97 @@
     completedEmptyEl.hidden = visibleCompleted.length > 0;
   }
 
-  // Event Listeners
-  form.addEventListener('submit', (e) => {
+  // ---------- Event Listeners ----------
+  tabLogin.addEventListener('click', () => setAuthMode('login'));
+  tabSignup.addEventListener('click', () => setAuthMode('signup'));
+
+  saveSetupBtn.addEventListener('click', () => {
+    const url = setupUrlInput.value.trim();
+    const key = setupKeyInput.value.trim();
+    if (!url || !key) {
+      showAuthError('Please paste both your Supabase Project URL and Anon Key.');
+      return;
+    }
+    localStorage.setItem(OVERRIDE_STORAGE_KEY, JSON.stringify({ url, key }));
+    if (initSupabaseClient()) {
+      clearAuthMessages();
+      showAuthSuccess('Supabase connected! You can now sign up or log in.');
+      attachAuthListener();
+    }
+  });
+
+  authForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearAuthMessages();
+
+    if (!supabaseClient) {
+      showAuthError('Please connect your Supabase Project URL and Anon Key above first.');
+      return;
+    }
+
+    const email = authEmailInput.value.trim();
+    const password = authPasswordInput.value;
+    const fullName = authNameInput.value.trim();
+
+    if (!email) {
+      showAuthError('Please enter your email address.');
+      authEmailInput.focus();
+      return;
+    }
+    if (password.length < 6) {
+      showAuthError('Password must be at least 6 characters.');
+      authPasswordInput.focus();
+      return;
+    }
+
+    authSubmitBtn.disabled = true;
+    try {
+      if (authMode === 'signup') {
+        const { data, error } = await supabaseClient.auth.signUp({
+          email,
+          password,
+          options: fullName ? { data: { full_name: fullName } } : undefined,
+        });
+        if (error) {
+          showAuthError(error.message);
+          return;
+        }
+        if (data.session && data.user) {
+          showLoggedInState(data.user);
+        } else {
+          showAuthSuccess('Account created! Check your email to confirm, then log in.');
+          setAuthMode('login');
+        }
+      } else {
+        const { data, error } = await supabaseClient.auth.signInWithPassword({
+          email,
+          password,
+        });
+        if (error) {
+          showAuthError(error.message);
+          return;
+        }
+        if (data.user) {
+          showLoggedInState(data.user);
+        }
+      }
+    } finally {
+      authSubmitBtn.disabled = false;
+    }
+  });
+
+  logoutBtn.addEventListener('click', async () => {
+    if (supabaseClient) {
+      await supabaseClient.auth.signOut();
+    }
+    showLoggedOutState();
+  });
+
+  form.addEventListener('submit', async (e) => {
     e.preventDefault();
     clearError();
+
+    if (!supabaseClient || !currentUser) return;
 
     const subject = subjectInput.value.trim();
     const details = detailsInput.value.trim();
@@ -388,27 +561,54 @@
       return;
     }
 
-    const editingId = editingIdInput.value;
-    if (editingId) {
-      const target = assignments.find((a) => a.id === editingId);
-      if (target) {
-        target.subject = subject;
-        target.details = details;
-        target.deadline = deadlineDate.toISOString();
-      }
-    } else {
-      assignments.push({
-        id: crypto.randomUUID ? crypto.randomUUID() : `a-${Date.now()}-${Math.random()}`,
-        subject,
-        details,
-        deadline: deadlineDate.toISOString(),
-        completed: false,
-      });
-    }
+    submitBtn.disabled = true;
+    try {
+      const editingId = editingIdInput.value;
+      if (editingId) {
+        const { data, error } = await supabaseClient
+          .from('assignments')
+          .update({
+            subject,
+            details,
+            deadline: deadlineDate.toISOString(),
+          })
+          .eq('id', editingId)
+          .select()
+          .single();
 
-    saveAssignments();
-    resetForm();
-    render();
+        if (error) {
+          showError(`Could not save changes: ${error.message}`);
+          return;
+        }
+
+        const idx = assignments.findIndex((a) => a.id === editingId);
+        if (idx !== -1 && data) assignments[idx] = data;
+      } else {
+        const { data, error } = await supabaseClient
+          .from('assignments')
+          .insert({
+            user_id: currentUser.id,
+            subject,
+            details,
+            deadline: deadlineDate.toISOString(),
+            completed: false,
+          })
+          .select()
+          .single();
+
+        if (error) {
+          showError(`Could not add assignment: ${error.message}`);
+          return;
+        }
+
+        if (data) assignments.push(data);
+      }
+
+      resetForm();
+      render();
+    } finally {
+      submitBtn.disabled = false;
+    }
   });
 
   cancelEditBtn.addEventListener('click', resetForm);
@@ -425,14 +625,55 @@
     render();
   });
 
-  clearCompletedBtn.addEventListener('click', () => {
+  clearCompletedBtn.addEventListener('click', async () => {
+    if (!supabaseClient || !currentUser) return;
+    const { error } = await supabaseClient
+      .from('assignments')
+      .delete()
+      .eq('user_id', currentUser.id)
+      .eq('completed', true);
+
+    if (error) {
+      showError(`Could not clear completed assignments: ${error.message}`);
+      return;
+    }
+
     assignments = assignments.filter((a) => !a.completed);
-    saveAssignments();
     render();
   });
 
-  // Init
-  loadAssignments();
-  setDefaultDate();
-  render();
+  let authListenerAttached = false;
+  function attachAuthListener() {
+    if (!supabaseClient || authListenerAttached) return;
+    authListenerAttached = true;
+    supabaseClient.auth.onAuthStateChange((_event, session) => {
+      if (session && session.user) {
+        if (!currentUser || currentUser.id !== session.user.id) {
+          showLoggedInState(session.user);
+        }
+      } else if (currentUser) {
+        showLoggedOutState();
+      }
+    });
+  }
+
+  // ---------- Bootstrap ----------
+  async function bootstrap() {
+    setAuthMode('login');
+    const ready = initSupabaseClient();
+    if (!ready) {
+      showLoggedOutState();
+      return;
+    }
+
+    attachAuthListener();
+    const { data } = await supabaseClient.auth.getSession();
+    if (data && data.session && data.session.user) {
+      showLoggedInState(data.session.user);
+    } else {
+      showLoggedOutState();
+    }
+  }
+
+  bootstrap();
 })();
